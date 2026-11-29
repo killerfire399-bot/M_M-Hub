@@ -968,4 +968,113 @@ local function SetWallpaper(index)
     Notify("Wallpaper", "Active: " .. wp.name)
     if TriggerAutoSave then TriggerAutoSave() end
 end
+-- HOME TAB
+do
+    local homeCard = CreateCard(Pages.Home, "M_M Hub  •  Status")
+    local nameLbl = Instance.new("TextLabel", homeCard)
+    nameLbl.Size = UDim2.new(1, 0, 0, 16); nameLbl.BackgroundTransparency = 1
+    nameLbl.Text = (lp and lp.DisplayName or "Player") .. " (@" .. (lp and lp.Name or "user") .. ")"
+    nameLbl.Font = Enum.Font.GothamBold; nameLbl.TextSize = 11; nameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+    nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+    local hpLbl = Instance.new("TextLabel", homeCard)
+    hpLbl.Size = UDim2.new(1, 0, 0, 14); hpLbl.BackgroundTransparency = 1
+    hpLbl.Text = "Health: 100 / 100"; hpLbl.Font = Enum.Font.GothamBold; hpLbl.TextSize = 9
+    hpLbl.TextColor3 = CurrentAccent; hpLbl.TextXAlignment = Enum.TextXAlignment.Left
+    RegisterThemeText(hpLbl)
+
+    task.spawn(function()
+        while IsScriptRunning do
+            pcall(function()
+                local hum = lp and lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+                if hum then hpLbl.Text = string.format("Health: %d / %d", math.floor(hum.Health), math.floor(hum.MaxHealth)) end
+            end)
+            task.wait(0.5)
+        end
+    end)
+end
+
+-- AIMBOT TAB
+do
+    local aimCard = CreateCard(Pages.Aimbot, "Silent Aim & FOV")
+    AddToggle(aimCard, "Player Silent Aim", "Redirects combat skills toward enemy players", false, function(s) _G.MMHub.Settings.Aim.PlayerSilentAim = s end)
+    AddToggle(aimCard, "NPC Silent Aim", "Redirects combat skills toward mobs", false, function(s) _G.MMHub.Settings.Aim.NPCSilentAim = s end)
+    AddToggle(aimCard, "Lock Player", "Locks onto focused enemy player", false, function(s)
+        _G.MMHub.Settings.Aim.LockPlayer = s
+        if not s then LockedPlayerTarget = nil end
+    end)
+    AddChoice(aimCard, "Target Priority", { "Nearest", "Low HP", "Looking At Me" }, 1, function(v) _G.MMHub.Settings.Aim.Priority = v end)
+    AddChoice(aimCard, "Aim Mode", { "360", "FOV", "180" }, 1, function(v) _G.MMHub.Settings.Aim.Mode = v end)
+    AddSlider(aimCard, "Max Range", 100, 3000, 1000, 50, function(v) _G.MMHub.Settings.Aim.MaxRange = v end)
+    AddToggle(aimCard, "Show FOV Circle", "Displays targeting circle", false, function(s)
+        _G.MMHub.Settings.Aim.FOVEnabled = s; FOVCircleFrame.Visible = s
+    end)
+    AddSlider(aimCard, "FOV Radius", 30, 500, 120, 5, function(v)
+        _G.MMHub.Settings.Aim.FOVRadius = v; FOVCircleFrame.Size = UDim2.new(0, v * 2, 0, v * 2)
+    end)
+    AddToggle(aimCard, "Show Tracers", "Draws tracer line toward target", false, function(s) _G.MMHub.Settings.Aim.TracersEnabled = s end)
+end
+
+-- COMBAT TAB
+do
+    local hakiCard = CreateCard(Pages.Combat, "Auto Haki & Observation")
+    AddToggle(hakiCard, "Auto Buso Haki", "Activates Armament Haki automatically", false, function(s) _G.MMHub.Settings.Combat.AutoBusoHaki = s end)
+    AddToggle(hakiCard, "Auto Observation", "Activates Observation Haki automatically", false, function(s) _G.MMHub.Settings.Combat.AutoObservation = s end)
+    AddToggle(hakiCard, "Auto Observation Dodge", "Refreshes Observation when dodges are low", true, function(s) _G.MMHub.Settings.Combat.AutoObservationDodge = s end)
+    AddToggle(hakiCard, "Auto Race V3", "Triggers Race V3 near enemies", false, function(s) _G.MMHub.Settings.Combat.AutoRaceV3 = s end)
+    AddToggle(hakiCard, "Auto Race V4", "Triggers Race V4 awakening", false, function(s) _G.MMHub.Settings.Combat.AutoRaceV4 = s end)
+    AddToggle(hakiCard, "Fast Attack", "Rapid tool attack loop", false, function(s) _G.MMHub.Settings.Combat.FastAttack = s end)
+    AddToggle(hakiCard, "Camlock", "Turns camera toward target", false, function(s) _G.MMHub.Settings.Combat.Camlock = s end)
+
+    task.spawn(function()
+        local lastBuso, lastObs = 0, 0
+        while IsScriptRunning do
+            pcall(function()
+                local char = lp and lp.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if not char or not hum or hum.Health <= 0 then return end
+                local now = os.clock()
+
+                if _G.MMHub.Settings.Combat.AutoBusoHaki and (now - lastBuso >= 2.5) then
+                    if not (char:FindFirstChild("HasBuso") or char:FindFirstChild("Buso")) then
+                        lastBuso = now
+                        local rem = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes") and game.ReplicatedStorage.Remotes:FindFirstChild("CommF_")
+                        if rem then pcall(function() rem:InvokeServer("Buso") end) end
+                        if VirtualInputManager then
+                            VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.J, false, game); task.wait(0.04)
+                            VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.J, false, game)
+                        end
+                    end
+                end
+
+                if _G.MMHub.Settings.Combat.AutoObservation and (now - lastObs >= 3.0) then
+                    local obsActive = char:FindFirstChild("Observation") or char:FindFirstChild("Ken") or (lp:GetAttribute("ObservationActive") == true)
+                    local dodges = lp:GetAttribute("Dodge") or lp:GetAttribute("Dodges")
+                    if (not obsActive) or (_G.MMHub.Settings.Combat.AutoObservationDodge and type(dodges) == "number" and dodges <= 1) then
+                        lastObs = now
+                        local rem = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes") and game.ReplicatedStorage.Remotes:FindFirstChild("CommE")
+                        if rem then pcall(function() rem:FireServer("Ken", true) end) end
+                        if VirtualInputManager then
+                            VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game); task.wait(0.04)
+                            VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                        end
+                    end
+                end
+            end)
+            task.wait(0.35)
+        end
+    end)
+
+    task.spawn(function()
+        while IsScriptRunning do
+            if _G.MMHub.Settings.Combat.FastAttack then
+                pcall(function()
+                    local tool = lp and lp.Character and lp.Character:FindFirstChildOfClass("Tool")
+                    if tool then tool:Activate() end
+                end)
+            end
+            task.wait(_G.MMHub.Settings.Combat.FastAttackDelay or 0.08)
+        end
+    end)
+end
 
