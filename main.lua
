@@ -1077,4 +1077,137 @@ do
         end
     end)
 end
+-- MOBILITY, SORU, ESP, MISC & THEMES
+do
+    local mCard = CreateCard(Pages.Mobility, "Movement")
+    AddToggle(mCard, "Custom WalkSpeed", "Custom walk speed", false, function(s) _G.MMHub.Settings.Mobility.WalkSpeedEnabled = s end)
+    AddSlider(mCard, "WalkSpeed Value", 16, 250, 16, 2, function(v) _G.MMHub.Settings.Mobility.WalkSpeed = v end)
+    AddToggle(mCard, "Infinite Jump", "Jump in mid-air", false, function(s) _G.MMHub.Settings.Mobility.InfJump = s end)
+    AddToggle(mCard, "Noclip Wallpass", "Pass through walls", false, function(s) _G.MMHub.Settings.Mobility.Noclip = s end)
+    AddToggle(mCard, "Walk on Water", "Water platform", false, function(s) _G.MMHub.Settings.Mobility.WalkOnWater = s end)
+
+    local sCard = CreateCard(Pages.Soru, "Soru")
+    AddSlider(sCard, "Soru Distance Multiplier", 1, 5, 1, 1, function(v) _G.MMHub.Settings.Mobility.SoruDistance = v end)
+    AddButton(sCard, "Trigger Soru Dash", function()
+        pcall(function()
+            local root = getRoot(lp and lp.Character)
+            if root then root.CFrame = root.CFrame + (root.CFrame.LookVector * (18 * (_G.MMHub.Settings.Mobility.SoruDistance or 1))) end
+        end)
+    end)
+
+    local espFolder = Instance.new("Folder", ScreenGui)
+    local function refreshESP()
+        for _, c in ipairs(espFolder:GetChildren()) do c:Destroy() end
+        if not (_G.MMHub.Settings.ESP.Enabled or _G.MMHub.Settings.ESP.Boxes) then return end
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if isEnemyPlayer(plr) and plr.Character then
+                local hl = Instance.new("Highlight", espFolder)
+                hl.Adornee = plr.Character; hl.FillColor = CurrentAccent; hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+            end
+        end
+    end
+    local eCard = CreateCard(Pages.Esp, "Visuals")
+    AddToggle(eCard, "Master ESP", "Highlight enemies", false, function(s) _G.MMHub.Settings.ESP.Enabled = s; refreshESP() end)
+
+    local miscCard = CreateCard(Pages.Misc, "World & Config")
+    AddToggle(miscCard, "Fullbright", "Brighter lighting", false, function(s) Lighting.Brightness = s and 2 or 1; Lighting.GlobalShadows = not s end)
+    AddButton(miscCard, "Reset All", function()
+        for _, ctl in pairs(UI_TOGGLES) do ctl.set(ctl.default, true) end
+        for _, ctl in pairs(UI_SLIDERS) do ctl.set(ctl.default, true) end
+        for _, ctl in pairs(UI_CHOICES) do ctl.set(ctl.default, true) end
+        ResetTheme(); SetWallpaper(1)
+    end)
+
+    local tCard = CreateCard(Pages.Themes, "Themes & Rain")
+    local grid = Instance.new("Frame", tCard); grid.Size = UDim2.new(1, 0, 0, 56); grid.BackgroundTransparency = 1
+    local gl = Instance.new("UIGridLayout", grid); gl.CellSize = UDim2.new(0, 60, 0, 26); gl.CellPadding = UDim2.new(0, 5, 0, 4)
+    for _, name in ipairs(THEME_ORDER) do
+        local b = Instance.new("TextButton", grid)
+        b.BackgroundColor3 = THEMES[name]; b.Text = name
+        b.TextColor3 = (name == "White") and Color3.fromRGB(0, 0, 0) or Color3.fromRGB(255, 255, 255)
+        b.Font = Enum.Font.GothamBold; b.TextSize = 7.5; b.ZIndex = 12
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        ThemeButtons[name] = b
+        ConnectButton(b, function() ApplyTheme(name); Notify("Theme", "Theme set to " .. name) end)
+    end
+    AddToggle(tCard, "Neon Rain", "Animated rain layer", true, function(s) RainEnabled = s end)
+end
+
+local waterPart = nil
+trackConn(RunService.RenderStepped:Connect(function()
+    if not IsScriptRunning then return end
+    if _G.MMHub.Settings.Aim.FOVEnabled then
+        FOVCircleFrame.Visible = true
+        local r = _G.MMHub.Settings.Aim.FOVRadius or 120
+        FOVCircleFrame.Size = UDim2.new(0, r * 2, 0, r * 2)
+    else
+        FOVCircleFrame.Visible = false
+    end
+
+    local targetModel = getBestTarget(_G.MMHub.Settings.Aim.MaxRange, _G.MMHub.Settings.Aim.Priority, _G.MMHub.Settings.Aim.Mode, _G.MMHub.Settings.Aim.FOVRadius)
+    if _G.MMHub.Settings.Aim.TracersEnabled and targetModel and camera then
+        local predPos = getPredictedPosition(targetModel)
+        local myRoot = getRoot(lp and lp.Character)
+        if predPos and myRoot then
+            local sp, onScreen = camera:WorldToViewportPoint(predPos)
+            local mp = camera:WorldToViewportPoint(myRoot.Position)
+            if onScreen then
+                local delta = Vector2.new(sp.X, sp.Y) - Vector2.new(mp.X, mp.Y)
+                if delta.Magnitude > 4 then
+                    Tracer2DFrame.Visible = true
+                    Tracer2DFrame.Size = UDim2.new(0, delta.Magnitude, 0, 2)
+                    Tracer2DFrame.Position = UDim2.new(0, (mp.X + sp.X) * 0.5, 0, (mp.Y + sp.Y) * 0.5)
+                    Tracer2DFrame.Rotation = math.deg(math.atan2(delta.Y, delta.X))
+                else
+                    Tracer2DFrame.Visible = false
+                end
+            else
+                Tracer2DFrame.Visible = false
+            end
+        end
+    else
+        Tracer2DFrame.Visible = false
+    end
+
+    if _G.MMHub.Settings.Combat.Camlock and targetModel and camera then
+        local predPos = getPredictedPosition(targetModel)
+        if predPos then camera.CFrame = CFrame.lookAt(camera.CFrame.Position, predPos) end
+    end
+
+    if _G.MMHub.Settings.Mobility.WalkSpeedEnabled then
+        local hum = lp and lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+        if hum then hum.WalkSpeed = _G.MMHub.Settings.Mobility.WalkSpeed end
+    end
+end))
+
+trackConn(RunService.Stepped:Connect(function()
+    if not IsScriptRunning then return end
+    local char = lp and lp.Character
+    if not char then return end
+    if _G.MMHub.Settings.Mobility.Noclip then
+        for _, p in ipairs(char:GetDescendants()) do if p:IsA("BasePart") then p.CanCollide = false end end
+    end
+    if _G.MMHub.Settings.Mobility.WalkOnWater then
+        local root = getRoot(char)
+        if root then
+            if not waterPart or not waterPart.Parent then
+                waterPart = Instance.new("Part", Workspace)
+                waterPart.Size = Vector3.new(16, 1, 16); waterPart.Anchored = true; waterPart.Transparency = 0.85; waterPart.CanCollide = true
+            end
+            waterPart.Position = Vector3.new(root.Position.X, -0.5, root.Position.Z)
+        end
+    elseif waterPart and waterPart.Parent then
+        waterPart:Destroy(); waterPart = nil
+    end
+end))
+
+trackConn(UserInputService.JumpRequest:Connect(function()
+    if _G.MMHub.Settings.Mobility.InfJump then
+        local hum = lp and lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+        if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+    end
+end))
+
+SelectTabById("Home")
+Notify(APP_TITLE, APP_VERSION .. " ready.")
 
