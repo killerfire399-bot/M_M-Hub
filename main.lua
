@@ -1,0 +1,696 @@
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+local TweenService = game:GetService("TweenService")
+local ContentProvider = game:GetService("ContentProvider")
+local HttpService = game:GetService("HttpService")
+local Lighting = game:GetService("Lighting")
+local Stats = game:GetService("Stats")
+local VirtualInputManager = pcall(function() return game:GetService("VirtualInputManager") end) and game:GetService("VirtualInputManager") or nil
+
+local APP_TITLE = "M_M Hub"
+local APP_VERSION = "v1.0"
+local APP_AUTHOR = "M_M"
+local DEFAULT_WALLPAPER_ID = "rbxassetid://103674761222554"
+local DEFAULT_LOGO_ID = "rbxassetid://133155251609559"
+local GITHUB_REPO_RAW = "https://raw.githubusercontent.com/instagramusa/D/main"
+
+local lp = Players.LocalPlayer
+local camera = Workspace.CurrentCamera
+local ScreenGui
+
+local parentGui = nil
+pcall(function() if gethui then parentGui = gethui() end end)
+if not parentGui then pcall(function() parentGui = CoreGui end) end
+if not parentGui and lp then pcall(function() parentGui = lp:WaitForChild("PlayerGui", 5) end) end
+
+pcall(function()
+    local target = parentGui or (lp and lp:FindFirstChild("PlayerGui"))
+    if target then
+        for _, old in ipairs(target:GetChildren()) do
+            if old.Name:find("MMHub_") or old.Name:find("DarlingX") then
+                pcall(function() old:Destroy() end)
+            end
+        end
+    end
+end)
+
+local IsScriptRunning = true
+local ActiveConnections = {}
+local function trackConn(conn)
+    if conn then table.insert(ActiveConnections, conn) end
+    return conn
+end
+
+local function ConnectButton(button, callback)
+    if not button then return end
+    pcall(function()
+        button.Active = true
+        button.Selectable = true
+    end)
+
+    local lastActivation = 0
+    local function activate()
+        local now = os.clock()
+        if now - lastActivation < 0.22 then return end
+        lastActivation = now
+        if callback then
+            task.spawn(function()
+                local ok, err = pcall(callback)
+                if not ok then
+                    warn("[M_M Hub] Button callback error: " .. tostring(err))
+                end
+            end)
+        end
+    end
+
+    pcall(function() button.Activated:Connect(activate) end)
+    pcall(function() button.MouseButton1Click:Connect(activate) end)
+    pcall(function() button.TouchTap:Connect(activate) end)
+
+    local touchStartPos = nil
+    local touchStartTime = 0
+    pcall(function()
+        button.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+                touchStartPos = input.Position
+                touchStartTime = os.clock()
+            end
+        end)
+        button.InputEnded:Connect(function(input)
+            if (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1) and touchStartPos then
+                local dt = os.clock() - touchStartTime
+                local dist = (input.Position - touchStartPos).Magnitude
+                touchStartPos = nil
+                if dt < 0.35 and dist < 14 then
+                    activate()
+                end
+            end
+        end)
+    end)
+end
+
+local THEMES = {
+    ["Purple"]   = Color3.fromRGB(138, 43, 226),
+    ["Blue"]     = Color3.fromRGB(59, 130, 246),
+    ["Pink"]     = Color3.fromRGB(236, 72, 153),
+    ["Green"]    = Color3.fromRGB(16, 185, 129),
+    ["Yellow"]   = Color3.fromRGB(234, 179, 8),
+    ["Orange"]   = Color3.fromRGB(249, 115, 22),
+    ["Red"]      = Color3.fromRGB(239, 68, 68),
+    ["Cyan"]     = Color3.fromRGB(6, 182, 212),
+    ["White"]    = Color3.fromRGB(255, 255, 255),
+    ["Rainbow"]  = Color3.fromRGB(138, 43, 226),
+}
+local THEME_ORDER = { "Purple", "Blue", "Pink", "Green", "Yellow", "Orange", "Red", "Cyan", "White", "Rainbow" }
+local FONT_ORDER = { "Gotham", "GothamBold", "GothamBlack", "SourceSans", "Code" }
+
+local CurrentThemeName = "Purple"
+local CurrentAccent = THEMES.Purple
+local IsRainbowTheme = false
+local RainbowSpeed = 0.4
+local CurrentFontName = "Gotham"
+local CurrentFont = Enum.Font.Gotham
+
+local ThemeStrokes = {}
+local ThemeTexts = {}
+local ThemeButtons = {}
+local ThemeFills = {}
+local ActiveToggles = {}
+local ToggleControls = {}
+local TriggerAutoSave = nil
+
+local function SetActiveToggle(toggle, active)
+    if not toggle then return end
+    if active then
+        ActiveToggles[toggle] = true
+        toggle.BackgroundColor3 = CurrentAccent
+    else
+        ActiveToggles[toggle] = nil
+        toggle.BackgroundColor3 = Color3.fromRGB(32, 28, 44)
+    end
+end
+
+local function UpdateThemeColors()
+    for _, stroke in ipairs(ThemeStrokes) do
+        if stroke and stroke.Parent then stroke.Color = CurrentAccent end
+    end
+    for _, label in ipairs(ThemeTexts) do
+        if label and label.Parent then label.TextColor3 = CurrentAccent end
+    end
+    for _, frame in ipairs(ThemeFills) do
+        if frame and frame.Parent then frame.BackgroundColor3 = CurrentAccent end
+    end
+    for toggle, _ in pairs(ActiveToggles) do
+        if toggle and toggle.Parent then toggle.BackgroundColor3 = CurrentAccent end
+    end
+end
+
+local function RegisterThemeStroke(stroke)
+    table.insert(ThemeStrokes, stroke)
+    stroke.Color = CurrentAccent
+end
+
+local function RegisterThemeText(label)
+    table.insert(ThemeTexts, label)
+    label.TextColor3 = CurrentAccent
+end
+
+local function RegisterThemeFill(frame)
+    table.insert(ThemeFills, frame)
+    frame.BackgroundColor3 = CurrentAccent
+end
+
+local function ApplyFont(name)
+    CurrentFontName = name
+    CurrentFont = Enum.Font[name] or Enum.Font.Gotham
+    for _, label in ipairs(ThemeTexts) do
+        if label and label.Parent then label.Font = CurrentFont end
+    end
+    if TriggerAutoSave then TriggerAutoSave() end
+end
+
+local function ApplyTheme(name)
+    if not THEMES[name] then return end
+    CurrentThemeName = name
+    IsRainbowTheme = (name == "Rainbow")
+    if not IsRainbowTheme then
+        CurrentAccent = THEMES[name]
+        UpdateThemeColors()
+    end
+    if TriggerAutoSave then TriggerAutoSave() end
+end
+
+local function ResetTheme()
+    ApplyTheme("Purple")
+end
+
+trackConn(RunService.Heartbeat:Connect(function()
+    if not IsScriptRunning then return end
+    if IsRainbowTheme then
+        local hue = (os.clock() * RainbowSpeed) % 1
+        CurrentAccent = Color3.fromHSV(hue, 0.85, 1)
+        UpdateThemeColors()
+    end
+end))
+
+local exGetCustomAsset = getcustomasset or getsynasset or (syn and syn.get_custom_asset)
+local exIsFile = isfile or is_file or (syn and syn.isfile)
+local exWriteFile = writefile or (syn and syn.writefile)
+local exRequest = request or http_request or (syn and syn.request) or (http and http.request)
+
+local function SafeHttpGet(url)
+    local okHttp, body = pcall(function() return game:HttpGet(url, true) end)
+    if okHttp and type(body) == "string" and #body > 50 then return body end
+    if exRequest then
+        local okReq, res = pcall(exRequest, { Url = url, Method = "GET" })
+        if okReq and type(res) == "table" then
+            local b = res.Body or res.body
+            if type(b) == "string" and #b > 50 then return b end
+        end
+    end
+    return nil
+end
+
+local function ResolveCustomAsset(relativePath, fallbackAssetId)
+    if not exGetCustomAsset or not exIsFile then return fallbackAssetId end
+    local candidates = { relativePath, "MMHub/" .. relativePath, "DarlingX/" .. relativePath, relativePath:gsub(".+/", "") }
+    for _, path in ipairs(candidates) do
+        local okCheck, exists = pcall(exIsFile, path)
+        if okCheck and exists then
+            local okAsset, asset = pcall(exGetCustomAsset, path)
+            if okAsset and type(asset) == "string" and #asset > 0 then return asset end
+        end
+    end
+    return fallbackAssetId
+end
+
+local function GetLogoAsset()
+    return ResolveCustomAsset("assets/darling_logo.png", DEFAULT_LOGO_ID)
+end
+
+local LoadedModules = {}
+local function RequireModule(relPath)
+    if LoadedModules[relPath] then return LoadedModules[relPath] end
+    local url = GITHUB_REPO_RAW .. "/" .. relPath .. "?t=" .. tostring(os.time())
+    local body = SafeHttpGet(url)
+    if body and #body > 0 then
+        local okCompile, fn = pcall(loadstring, body)
+        if okCompile and fn then
+            local okRun, result = pcall(fn)
+            if okRun and result then
+                LoadedModules[relPath] = result
+                return result
+            end
+        end
+    end
+    return nil
+end
+
+_G.MMHub = {
+    Settings = {
+        Aim = {
+            PlayerSilentAim = false, NPCSilentAim = false, LockPlayer = false,
+            Priority = "Nearest", Mode = "360", TargetPart = "HumanoidRootPart",
+            MaxRange = 1000, Prediction = true, PredictionAmount = 0.12,
+            FOVEnabled = false, FOVRadius = 120, FOVMode = "Center",
+            TracersEnabled = false, TracerOrigin = "Player"
+        },
+        Combat = {
+            AutoBusoHaki = false, AutoObservation = false, AutoObservationDodge = true,
+            AutoRaceV3 = false, AutoRaceV4 = false, FastAttack = false,
+            FastAttackDelay = 0.08, Camlock = false
+        },
+        Mobility = {
+            WalkSpeedEnabled = false, WalkSpeed = 16, JumpPower = 50,
+            InfJump = false, Noclip = false, WalkOnWater = false,
+            Fly = false, FlySpeed = 60, InfSoru = false,
+            FastSoru = false, SoruDistance = 1
+        },
+        ESP = { Enabled = false, Boxes = false }
+    },
+    Require = function(_, path) return RequireModule(path) end
+}
+_G.DarlingX = _G.MMHub
+_G.DarlingHub = _G.MMHub
+
+local function getRoot(char)
+    return char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso"))
+end
+
+local function isEnemyPlayer(plr)
+    if not plr or plr == lp then return false end
+    if lp.Team and plr.Team and lp.Team == plr.Team then return false end
+    local char = plr.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    return char and hum and hum.Health > 0 and getRoot(char) ~= nil
+end
+
+local LockedPlayerTarget = nil
+
+local function getBestTarget(maxDist, priority, aimMode, fovRadius)
+    maxDist = maxDist or 1000
+    priority = priority or "Nearest"
+    aimMode = aimMode or "360"
+    fovRadius = fovRadius or 120
+
+    if _G.MMHub.Settings.Aim.LockPlayer then
+        if LockedPlayerTarget and isEnemyPlayer(LockedPlayerTarget) then
+            return LockedPlayerTarget.Character
+        end
+        LockedPlayerTarget = nil
+    end
+
+    local myChar = lp and lp.Character
+    local myRoot = getRoot(myChar)
+    if not myRoot then return nil end
+
+    local centerScreen = camera and Vector2.new(camera.ViewportSize.X * 0.5, camera.ViewportSize.Y * 0.5) or Vector2.new(500, 300)
+    if _G.MMHub.Settings.Aim.FOVMode == "Mouse" then
+        centerScreen = UserInputService:GetMouseLocation()
+    end
+
+    local bestChar = nil
+    local bestScore = math.huge
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if isEnemyPlayer(plr) then
+            local char = plr.Character
+            local root = getRoot(char)
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            local dist = (root.Position - myRoot.Position).Magnitude
+
+            if dist <= maxDist then
+                local passesMode = true
+                if camera then
+                    local screenPos, onScreen = camera:WorldToViewportPoint(root.Position)
+                    if aimMode == "FOV" then
+                        if not onScreen then
+                            passesMode = false
+                        else
+                            local sDist = (Vector2.new(screenPos.X, screenPos.Y) - centerScreen).Magnitude
+                            if sDist > fovRadius then passesMode = false end
+                        end
+                    elseif aimMode == "180" then
+                        local lookDir = camera.CFrame.LookVector
+                        local toTarget = (root.Position - camera.CFrame.Position).Unit
+                        if lookDir:Dot(toTarget) < 0 then passesMode = false end
+                    end
+                end
+
+                if passesMode then
+                    local score = dist
+                    if priority == "Low HP" and hum then
+                        score = hum.Health
+                    elseif priority == "Looking At Me" then
+                        local dirFromEnemy = (myRoot.Position - root.Position).Unit
+                        score = 1 - root.CFrame.LookVector:Dot(dirFromEnemy)
+                    end
+
+                    if score < bestScore then
+                        bestScore = score
+                        bestChar = char
+                        if _G.MMHub.Settings.Aim.LockPlayer then
+                            LockedPlayerTarget = plr
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return bestChar
+end
+
+local function getPredictedPosition(targetModel)
+    local partName = _G.MMHub.Settings.Aim.TargetPart or "HumanoidRootPart"
+    local part = targetModel and (targetModel:FindFirstChild(partName) or getRoot(targetModel))
+    if not part then return nil end
+    local pos = part.Position
+    if _G.MMHub.Settings.Aim.Prediction then
+        local vel = part.AssemblyLinearVelocity or Vector3.zero
+        local amt = _G.MMHub.Settings.Aim.PredictionAmount or 0.12
+        pos = pos + (vel * amt)
+    end
+    return pos
+end
+
+local WALLPAPERS = {
+    { name = "Clean Dark Glass (Default)", file = nil, id = "" },
+    { name = "Ashen One", file = nil, id = DEFAULT_WALLPAPER_ID },
+    { name = "2000s Hacker Room", file = "hacker_room.jpg", id = DEFAULT_WALLPAPER_ID },
+    { name = "Lycoris Monochrome", file = "lycoris_monochrome.jpg", id = "rbxassetid://129497751007547" },
+    { name = "Cyan Neko", file = "cyan_neko.jpg", id = "rbxassetid://122087867919987" },
+}
+local currentBgIdx = 1
+
+ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "MMHub_UI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.DisplayOrder = 10000
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+pcall(function()
+    if syn and syn.protect_gui then syn.protect_gui(ScreenGui) end
+    ScreenGui.Parent = parentGui
+end)
+
+local ToastContainer = Instance.new("Frame", ScreenGui)
+ToastContainer.Name = "ToastContainer"
+ToastContainer.Size = UDim2.new(0, 225, 1, -40)
+ToastContainer.Position = UDim2.new(1, -240, 0, 20)
+ToastContainer.BackgroundTransparency = 1
+ToastContainer.ZIndex = 500
+Instance.new("UIListLayout", ToastContainer).VerticalAlignment = Enum.VerticalAlignment.Bottom
+
+local activeToast = nil
+local activeToastTimer = nil
+local function Notify(titleText, msgText, duration)
+    duration = duration or 2.4
+    if activeToastTimer then pcall(task.cancel, activeToastTimer); activeToastTimer = nil end
+    if activeToast and activeToast.Parent then pcall(function() activeToast:Destroy() end); activeToast = nil end
+
+    local toast = Instance.new("Frame", ToastContainer)
+    toast.Size = UDim2.new(1, 0, 0, 48)
+    toast.BackgroundColor3 = Color3.fromRGB(12, 10, 18)
+    toast.BackgroundTransparency = 0.25
+    Instance.new("UICorner", toast).CornerRadius = UDim.new(0, 12)
+    local stroke = Instance.new("UIStroke", toast)
+    stroke.Color = CurrentAccent
+    stroke.Thickness = 1
+    stroke.Transparency = 0.4
+    RegisterThemeStroke(stroke)
+
+    local tLbl = Instance.new("TextLabel", toast)
+    tLbl.Size = UDim2.new(1, -24, 0, 16)
+    tLbl.Position = UDim2.new(0, 12, 0, 8)
+    tLbl.BackgroundTransparency = 1
+    tLbl.Text = titleText
+    tLbl.Font = Enum.Font.GothamBold
+    tLbl.TextSize = 11
+    tLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+    tLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+    local mLbl = Instance.new("TextLabel", toast)
+    mLbl.Size = UDim2.new(1, -24, 0, 14)
+    mLbl.Position = UDim2.new(0, 12, 0, 24)
+    mLbl.BackgroundTransparency = 1
+    mLbl.Text = msgText
+    mLbl.Font = Enum.Font.Gotham
+    mLbl.TextSize = 9.5
+    mLbl.TextColor3 = Color3.fromRGB(185, 180, 200)
+    mLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+    activeToast = toast
+    activeToastTimer = task.delay(duration, function()
+        if toast and toast.Parent then
+            TweenService:Create(toast, TweenInfo.new(0.25, Enum.EasingStyle.Quart), { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0) }):Play()
+            task.wait(0.25)
+            if toast and toast.Parent then toast:Destroy() end
+            if activeToast == toast then activeToast = nil end
+        end
+    end)
+end
+
+local FOVCircleFrame = Instance.new("Frame", ScreenGui)
+FOVCircleFrame.Name = "MMHub_FOVCircle"
+FOVCircleFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+FOVCircleFrame.Size = UDim2.new(0, 240, 0, 240)
+FOVCircleFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+FOVCircleFrame.BackgroundTransparency = 1
+FOVCircleFrame.Visible = false
+FOVCircleFrame.Active = false
+FOVCircleFrame.ZIndex = 20
+Instance.new("UICorner", FOVCircleFrame).CornerRadius = UDim.new(1, 0)
+local FOVStroke = Instance.new("UIStroke", FOVCircleFrame)
+FOVStroke.Color = CurrentAccent
+FOVStroke.Thickness = 2
+FOVStroke.Transparency = 0.25
+RegisterThemeStroke(FOVStroke)
+
+local Tracer2DFrame = Instance.new("Frame", ScreenGui)
+Tracer2DFrame.Name = "MMHub_Tracer2D"
+Tracer2DFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+Tracer2DFrame.Size = UDim2.new(0, 0, 0, 2)
+Tracer2DFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+Tracer2DFrame.BackgroundColor3 = CurrentAccent
+Tracer2DFrame.BorderSizePixel = 0
+Tracer2DFrame.Visible = false
+Tracer2DFrame.Active = false
+Tracer2DFrame.ZIndex = 19
+RegisterThemeFill(Tracer2DFrame)
+
+local FloatingOpen = Instance.new("ImageButton", ScreenGui)
+FloatingOpen.Name = "FloatingOpen"
+FloatingOpen.Size = UDim2.new(0, 44, 0, 44)
+FloatingOpen.Position = UDim2.new(0, 15, 0.20, 0)
+FloatingOpen.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+FloatingOpen.Image = GetLogoAsset()
+FloatingOpen.ScaleType = Enum.ScaleType.Crop
+FloatingOpen.AutoButtonColor = false
+FloatingOpen.ZIndex = 100
+FloatingOpen.Visible = false
+Instance.new("UICorner", FloatingOpen).CornerRadius = UDim.new(0, 8)
+local floatStroke = Instance.new("UIStroke", FloatingOpen)
+floatStroke.Color = CurrentAccent
+floatStroke.Thickness = 1.8
+RegisterThemeStroke(floatStroke)
+
+local Main = Instance.new("Frame", ScreenGui)
+Main.Name = "MMHub_MainWindow"
+Main.Size = UDim2.new(0, 440, 0, 300)
+Main.Position = UDim2.new(0.5, -220, 0.5, -150)
+Main.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+Main.BackgroundTransparency = 0.15
+Main.BorderSizePixel = 0
+Main.ClipsDescendants = true
+Main.Active = true
+Main.Visible = true
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 22)
+
+local MainScale = Instance.new("UIScale", Main)
+MainScale.Scale = 1
+local GlassFrames = {}
+
+local function UpdateMobileScale()
+    local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
+    MainScale.Scale = math.clamp(math.min((viewport.X - 24) / 440, (viewport.Y - 24) / 300), 0.65, 1)
+end
+UpdateMobileScale()
+if camera then trackConn(camera:GetPropertyChangedSignal("ViewportSize"):Connect(UpdateMobileScale)) end
+
+local MainStroke = Instance.new("UIStroke", Main)
+MainStroke.Color = CurrentAccent
+MainStroke.Thickness = 1.2
+MainStroke.Transparency = 0.35
+RegisterThemeStroke(MainStroke)
+
+local WallpaperImage = Instance.new("ImageLabel", Main)
+WallpaperImage.Name = "WallpaperImage"
+WallpaperImage.Size = UDim2.new(1, 0, 1, 0)
+WallpaperImage.BackgroundTransparency = 1
+WallpaperImage.ImageTransparency = 1
+WallpaperImage.Image = ""
+WallpaperImage.ScaleType = Enum.ScaleType.Crop
+WallpaperImage.Active = false
+WallpaperImage.ZIndex = 0
+Instance.new("UICorner", WallpaperImage).CornerRadius = UDim.new(0, 22)
+
+local WallpaperDimOverlay = Instance.new("Frame", Main)
+WallpaperDimOverlay.Name = "WallpaperDimOverlay"
+WallpaperDimOverlay.Size = UDim2.new(1, 0, 1, 0)
+WallpaperDimOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+WallpaperDimOverlay.BackgroundTransparency = 0.35
+WallpaperDimOverlay.BorderSizePixel = 0
+WallpaperDimOverlay.Active = false
+WallpaperDimOverlay.ZIndex = 1
+Instance.new("UICorner", WallpaperDimOverlay).CornerRadius = UDim.new(0, 22)
+
+local rainContainer = Instance.new("Frame", Main)
+rainContainer.Name = "RainAnimationLayer"
+rainContainer.Size = UDim2.new(1, 0, 1, 0)
+rainContainer.BackgroundTransparency = 1
+rainContainer.ClipsDescendants = true
+rainContainer.Active = false
+rainContainer.ZIndex = 2
+Instance.new("UICorner", rainContainer).CornerRadius = UDim.new(0, 22)
+
+local RainEnabled = true
+local MaxRainDrops = 14
+task.spawn(function()
+    while IsScriptRunning do
+        task.wait(0.08)
+        if Main.Visible and RainEnabled and #rainContainer:GetChildren() < MaxRainDrops then
+            pcall(function()
+                local drop = Instance.new("Frame", rainContainer)
+                drop.Size = UDim2.new(0, 2, 0, math.random(14, 24))
+                drop.Position = UDim2.new(math.random(1, 99) / 100, 0, -0.15, 0)
+                drop.BackgroundColor3 = CurrentAccent
+                drop.BackgroundTransparency = math.random(2, 5) / 10
+                drop.BorderSizePixel = 0
+                drop.Active = false
+                Instance.new("UICorner", drop).CornerRadius = UDim.new(1, 0)
+                local tw = TweenService:Create(drop, TweenInfo.new(math.random(4, 8) / 10, Enum.EasingStyle.Linear), {
+                    Position = UDim2.new(drop.Position.X.Scale - 0.05, 0, 1.15, 0),
+                    BackgroundTransparency = 1
+                })
+                tw:Play()
+                tw.Completed:Connect(function() pcall(function() drop:Destroy() end) end)
+            end)
+        end
+    end
+end)
+
+local Header = Instance.new("Frame", Main)
+Header.Name = "Header"
+Header.Size = UDim2.new(1, 0, 0, 42)
+Header.BackgroundTransparency = 1
+Header.ZIndex = 15
+
+local LogoBadge = Instance.new("ImageLabel", Header)
+LogoBadge.Size = UDim2.new(0, 24, 0, 24)
+LogoBadge.Position = UDim2.new(0, 14, 0.5, -12)
+LogoBadge.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+LogoBadge.Image = GetLogoAsset()
+LogoBadge.ScaleType = Enum.ScaleType.Crop
+LogoBadge.ZIndex = 16
+Instance.new("UICorner", LogoBadge).CornerRadius = UDim.new(0, 6)
+local lStroke = Instance.new("UIStroke", LogoBadge)
+lStroke.Color = CurrentAccent
+lStroke.Thickness = 1
+RegisterThemeStroke(lStroke)
+
+local Title = Instance.new("TextLabel", Header)
+Title.Position = UDim2.new(0, 46, 0, 6)
+Title.Size = UDim2.new(0, 200, 0, 16)
+Title.BackgroundTransparency = 1
+Title.Text = APP_TITLE .. "  •  " .. APP_VERSION
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 13
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.ZIndex = 16
+
+local SubTitle = Instance.new("TextLabel", Header)
+SubTitle.Position = UDim2.new(0, 46, 0, 22)
+SubTitle.Size = UDim2.new(0, 160, 0, 12)
+SubTitle.BackgroundTransparency = 1
+SubTitle.Text = "by " .. APP_AUTHOR .. "  •  Combat Suite"
+SubTitle.Font = Enum.Font.GothamMedium
+SubTitle.TextSize = 8.5
+SubTitle.TextColor3 = Color3.fromRGB(210, 205, 225)
+SubTitle.TextXAlignment = Enum.TextXAlignment.Left
+SubTitle.ZIndex = 16
+
+local function createHeaderBtn(symbol, offsetRight, color, callback)
+    local btn = Instance.new("TextButton", Header)
+    btn.Size = UDim2.new(0, 24, 0, 24)
+    btn.Position = UDim2.new(1, offsetRight, 0.5, -12)
+    btn.BackgroundColor3 = Color3.fromRGB(15, 12, 22)
+    btn.BackgroundTransparency = 0.5
+    btn.Text = symbol
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 12
+    btn.TextColor3 = color
+    btn.AutoButtonColor = false
+    btn.ZIndex = 16
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 7)
+    local str = Instance.new("UIStroke", btn)
+    str.Color = color
+    str.Thickness = 1
+    ConnectButton(btn, callback)
+    return btn
+end
+
+local function minimizeUI()
+    TweenService:Create(Main, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
+        Size = UDim2.new(0, 0, 0, 0), Position = UDim2.new(0.5, 0, 0.5, 0)
+    }):Play()
+    task.wait(0.22)
+    Main.Visible = false
+    FloatingOpen.Visible = true
+    Notify(APP_TITLE, "Minimized. Tap logo to reopen.")
+end
+
+local function maximizeUI()
+    FloatingOpen.Visible = false
+    Main.Visible = true
+    Main.Size = UDim2.new(0, 0, 0, 0)
+    Main.Position = UDim2.new(0.5, 0, 0.5, 0)
+    TweenService:Create(Main, TweenInfo.new(0.3, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+        Size = UDim2.new(0, 440, 0, 300), Position = UDim2.new(0.5, -220, 0.5, -150)
+    }):Play()
+end
+
+local function fullCloseUI()
+    IsScriptRunning = false
+    _G.MMHub.Settings.Aim.PlayerSilentAim = false
+    _G.MMHub.Settings.Aim.NPCSilentAim = false
+    _G.MMHub.Settings.Aim.LockPlayer = false
+    _G.MMHub.Settings.Combat.AutoBusoHaki = false
+    _G.MMHub.Settings.Combat.AutoObservation = false
+    _G.MMHub.Settings.Combat.FastAttack = false
+    for _, c in ipairs(ActiveConnections) do pcall(function() c:Disconnect() end) end
+    pcall(function() ScreenGui:Destroy() end)
+end
+
+createHeaderBtn("-", -60, Color3.fromRGB(255, 255, 255), minimizeUI)
+createHeaderBtn("X", -30, Color3.fromRGB(255, 75, 75), fullCloseUI)
+ConnectButton(FloatingOpen, maximizeUI)
+
+local dragging, dragStart, startPos
+Header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true; dragStart = input.Position; startPos = Main.Position
+        input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then dragging = false end end)
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        if dragging then
+            local delta = input.Position - dragStart
+            Main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end
+end)
