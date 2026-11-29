@@ -694,3 +694,278 @@ UserInputService.InputChanged:Connect(function(input)
         end
     end
 end)
+local UI_TOGGLES = {}
+local UI_SLIDERS = {}
+local UI_CHOICES = {}
+
+local function CreateCard(parentPage, cardTitle)
+    local card = Instance.new("Frame", parentPage)
+    card.Size = UDim2.new(1, 0, 0, 0)
+    card.AutomaticSize = Enum.AutomaticSize.Y
+    card.BackgroundColor3 = Color3.fromRGB(12, 10, 18)
+    card.BackgroundTransparency = 0.65
+    card.ZIndex = 10
+    table.insert(GlassFrames, card)
+    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
+    local stroke = Instance.new("UIStroke", card)
+    stroke.Color = CurrentAccent; stroke.Thickness = 0.9; stroke.Transparency = 0.65
+    RegisterThemeStroke(stroke)
+
+    local pad = Instance.new("UIPadding", card)
+    pad.PaddingTop = UDim.new(0, 7); pad.PaddingBottom = UDim.new(0, 7)
+    pad.PaddingLeft = UDim.new(0, 8); pad.PaddingRight = UDim.new(0, 8)
+    Instance.new("UIListLayout", card).Padding = UDim.new(0, 5)
+
+    if cardTitle then
+        local header = Instance.new("TextLabel", card)
+        header.Size = UDim2.new(1, 0, 0, 14)
+        header.BackgroundTransparency = 1
+        header.Text = cardTitle
+        header.Font = Enum.Font.GothamBold
+        header.TextSize = 9.5
+        header.TextColor3 = CurrentAccent
+        header.TextXAlignment = Enum.TextXAlignment.Left
+        header.ZIndex = 11
+        RegisterThemeText(header)
+    end
+    return card
+end
+
+local function AddButton(parentCard, btnText, callback)
+    local btn = Instance.new("TextButton", parentCard)
+    btn.Size = UDim2.new(1, 0, 0, 28)
+    btn.BackgroundColor3 = Color3.fromRGB(22, 18, 32)
+    btn.BackgroundTransparency = 0.45
+    btn.Text = btnText
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 9.5
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.AutoButtonColor = false
+    btn.ZIndex = 12
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+    local bStroke = Instance.new("UIStroke", btn)
+    bStroke.Color = CurrentAccent; bStroke.Thickness = 1; bStroke.Transparency = 0.5
+    RegisterThemeStroke(bStroke)
+    ConnectButton(btn, function()
+        TweenService:Create(btn, TweenInfo.new(0.1), { BackgroundTransparency = 0.15 }):Play()
+        task.delay(0.12, function() TweenService:Create(btn, TweenInfo.new(0.18), { BackgroundTransparency = 0.45 }):Play() end)
+        if callback then pcall(callback) end
+    end)
+    return btn
+end
+
+local function AddToggle(parentCard, titleText, descText, defaultState, callback)
+    local state = defaultState or false
+    local row = Instance.new("TextButton", parentCard)
+    row.Size = UDim2.new(1, 0, 0, descText and 36 or 28)
+    row.BackgroundColor3 = Color3.fromRGB(18, 14, 26)
+    row.BackgroundTransparency = 0.6
+    row.Text = ""
+    row.AutoButtonColor = false
+    row.ZIndex = 12
+    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+
+    local pad = Instance.new("UIPadding", row)
+    pad.PaddingLeft = UDim.new(0, 8); pad.PaddingRight = UDim.new(0, 8)
+
+    local tLbl = Instance.new("TextLabel", row)
+    tLbl.Size = UDim2.new(1, -44, 0, 14)
+    tLbl.Position = UDim2.new(0, 0, 0, descText and 4 or 7)
+    tLbl.BackgroundTransparency = 1
+    tLbl.Text = titleText
+    tLbl.Font = Enum.Font.GothamBold; tLbl.TextSize = 9.5
+    tLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+    tLbl.TextXAlignment = Enum.TextXAlignment.Left; tLbl.ZIndex = 13
+
+    if descText then
+        local dLbl = Instance.new("TextLabel", row)
+        dLbl.Size = UDim2.new(1, -44, 0, 12)
+        dLbl.Position = UDim2.new(0, 0, 0, 19)
+        dLbl.BackgroundTransparency = 1
+        dLbl.Text = descText
+        dLbl.Font = Enum.Font.Gotham; dLbl.TextSize = 8
+        dLbl.TextColor3 = Color3.fromRGB(150, 145, 170)
+        dLbl.TextXAlignment = Enum.TextXAlignment.Left; dLbl.ZIndex = 13
+    end
+
+    local switch = Instance.new("Frame", row)
+    switch.Size = UDim2.new(0, 34, 0, 18)
+    switch.Position = UDim2.new(1, -34, 0.5, -9)
+    switch.BackgroundColor3 = state and CurrentAccent or Color3.fromRGB(32, 28, 44)
+    switch.ZIndex = 13
+    Instance.new("UICorner", switch).CornerRadius = UDim.new(1, 0)
+    SetActiveToggle(switch, state)
+
+    local knob = Instance.new("Frame", switch)
+    knob.Size = UDim2.new(0, 12, 0, 12)
+    knob.Position = state and UDim2.new(1, -15, 0.5, -6) or UDim2.new(0, 3, 0.5, -6)
+    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.ZIndex = 14
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+    local function setState(nextState, runCb)
+        state = (nextState == true)
+        SetActiveToggle(switch, state)
+        TweenService:Create(switch, TweenInfo.new(0.18, Enum.EasingStyle.Quart), { BackgroundColor3 = state and CurrentAccent or Color3.fromRGB(32, 28, 44) }):Play()
+        TweenService:Create(knob, TweenInfo.new(0.18, Enum.EasingStyle.Quart), { Position = state and UDim2.new(1, -15, 0.5, -6) or UDim2.new(0, 3, 0.5, -6) }):Play()
+        if runCb and callback then pcall(callback, state) end
+        if TriggerAutoSave then TriggerAutoSave() end
+    end
+
+    UI_TOGGLES[titleText] = { default = defaultState or false, set = setState, get = function() return state end }
+    table.insert(ToggleControls, function(v) setState(v, true) end)
+    ConnectButton(row, function() setState(not state, true) end)
+    return row
+end
+
+local function AddSlider(parentCard, titleText, minVal, maxVal, defaultVal, stepVal, callback)
+    local currentVal = defaultVal or minVal
+    stepVal = stepVal or 1
+    local container = Instance.new("Frame", parentCard)
+    container.Size = UDim2.new(1, 0, 0, 44)
+    container.BackgroundColor3 = Color3.fromRGB(18, 14, 26)
+    container.BackgroundTransparency = 0.6
+    container.ZIndex = 12
+    Instance.new("UICorner", container).CornerRadius = UDim.new(0, 8)
+    local pad = Instance.new("UIPadding", container)
+    pad.PaddingLeft = UDim.new(0, 8); pad.PaddingRight = UDim.new(0, 8)
+
+    local tLbl = Instance.new("TextLabel", container)
+    tLbl.Size = UDim2.new(1, -56, 0, 16); tLbl.Position = UDim2.new(0, 0, 0, 4)
+    tLbl.BackgroundTransparency = 1; tLbl.Text = titleText
+    tLbl.Font = Enum.Font.GothamBold; tLbl.TextSize = 9.5
+    tLbl.TextColor3 = Color3.fromRGB(240, 235, 255)
+    tLbl.TextXAlignment = Enum.TextXAlignment.Left; tLbl.ZIndex = 13
+
+    local vPill = Instance.new("Frame", container)
+    vPill.Size = UDim2.new(0, 46, 0, 16); vPill.Position = UDim2.new(1, -46, 0, 4)
+    vPill.BackgroundColor3 = Color3.fromRGB(24, 20, 34); vPill.ZIndex = 13
+    Instance.new("UICorner", vPill).CornerRadius = UDim.new(0, 6)
+    local vpStroke = Instance.new("UIStroke", vPill); vpStroke.Color = CurrentAccent; vpStroke.Thickness = 0.8
+    RegisterThemeStroke(vpStroke)
+
+    local vLbl = Instance.new("TextLabel", vPill)
+    vLbl.Size = UDim2.new(1, 0, 1, 0); vLbl.BackgroundTransparency = 1
+    vLbl.Text = tostring(currentVal); vLbl.Font = Enum.Font.GothamBold; vLbl.TextSize = 8.5
+    vLbl.TextColor3 = CurrentAccent; vLbl.ZIndex = 14
+    RegisterThemeText(vLbl)
+
+    local track = Instance.new("TextButton", container)
+    track.Size = UDim2.new(1, 0, 0, 8); track.Position = UDim2.new(0, 0, 0, 26)
+    track.BackgroundColor3 = Color3.fromRGB(28, 24, 40); track.Text = ""; track.AutoButtonColor = false; track.ZIndex = 13
+    Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+    local fill = Instance.new("Frame", track)
+    fill.Size = UDim2.new(math.clamp((currentVal - minVal) / (maxVal - minVal), 0, 1), 0, 1, 0)
+    fill.BackgroundColor3 = CurrentAccent; fill.ZIndex = 13
+    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+    RegisterThemeFill(fill)
+
+    local knob = Instance.new("Frame", fill)
+    knob.Size = UDim2.new(0, 14, 0, 14); knob.Position = UDim2.new(1, -7, 0.5, -7)
+    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255); knob.ZIndex = 14
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+    local function applyVal(newVal, runCb)
+        local stepped = math.floor((math.clamp(newVal, minVal, maxVal) / stepVal) + 0.5) * stepVal
+        currentVal = math.clamp(stepped, minVal, maxVal)
+        fill.Size = UDim2.new((currentVal - minVal) / (maxVal - minVal), 0, 1, 0)
+        vLbl.Text = tostring(currentVal)
+        if runCb and callback then pcall(callback, currentVal) end
+    end
+
+    local sliding = false
+    track.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            sliding = true
+            local w = track.AbsoluteSize.X
+            if w > 0 then applyVal(minVal + (maxVal - minVal) * math.clamp((input.Position.X - track.AbsolutePosition.X) / w, 0, 1), true) end
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            if sliding and TriggerAutoSave then TriggerAutoSave() end
+            sliding = false
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local w = track.AbsoluteSize.X
+            if w > 0 then applyVal(minVal + (maxVal - minVal) * math.clamp((input.Position.X - track.AbsolutePosition.X) / w, 0, 1), true) end
+        end
+    end)
+
+    UI_SLIDERS[titleText] = {
+        default = defaultVal or minVal,
+        set = function(v, runCb) applyVal(v, runCb); if TriggerAutoSave then TriggerAutoSave() end end,
+        get = function() return currentVal end
+    }
+    return container
+end
+
+local function AddChoice(parentCard, label, values, defaultIndex, callback)
+    local index = defaultIndex or 1
+    local container = Instance.new("TextButton", parentCard)
+    container.Size = UDim2.new(1, 0, 0, 28)
+    container.BackgroundColor3 = Color3.fromRGB(20, 16, 28)
+    container.BackgroundTransparency = 0.5; container.Text = ""; container.AutoButtonColor = false; container.ZIndex = 12
+    Instance.new("UICorner", container).CornerRadius = UDim.new(0, 8)
+    local pad = Instance.new("UIPadding", container)
+    pad.PaddingLeft = UDim.new(0, 8); pad.PaddingRight = UDim.new(0, 6)
+
+    local lbl = Instance.new("TextLabel", container)
+    lbl.Size = UDim2.new(0.5, 0, 1, 0); lbl.BackgroundTransparency = 1; lbl.Text = label
+    lbl.Font = Enum.Font.GothamBold; lbl.TextSize = 9.5; lbl.TextColor3 = Color3.fromRGB(240, 235, 255)
+    lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.ZIndex = 13
+
+    local badge = Instance.new("Frame", container)
+    badge.Size = UDim2.new(0.5, -4, 0, 20); badge.Position = UDim2.new(0.5, 4, 0.5, -10)
+    badge.BackgroundColor3 = Color3.fromRGB(28, 22, 38); badge.ZIndex = 13
+    Instance.new("UICorner", badge).CornerRadius = UDim.new(0, 6)
+    local bStroke = Instance.new("UIStroke", badge); bStroke.Color = CurrentAccent; bStroke.Thickness = 0.8
+    RegisterThemeStroke(bStroke)
+
+    local valLbl = Instance.new("TextLabel", badge)
+    valLbl.Size = UDim2.new(1, 0, 1, 0); valLbl.BackgroundTransparency = 1
+    valLbl.Font = Enum.Font.GothamBold; valLbl.TextSize = 8.5; valLbl.TextColor3 = CurrentAccent; valLbl.ZIndex = 14
+    RegisterThemeText(valLbl)
+
+    local function refresh() valLbl.Text = tostring(values[index]) .. "  ›" end
+    refresh()
+
+    local function setIndex(vOrIdx, runCb)
+        if type(vOrIdx) == "string" then
+            for i, v in ipairs(values) do if tostring(v) == vOrIdx then index = i; break end end
+        elseif type(vOrIdx) == "number" then
+            index = math.clamp(math.floor(vOrIdx), 1, #values)
+        end
+        refresh()
+        if runCb and callback then pcall(callback, values[index], index) end
+        if TriggerAutoSave then TriggerAutoSave() end
+    end
+
+    ConnectButton(container, function()
+        index = (index % #values) + 1
+        refresh()
+        if callback then pcall(callback, values[index], index) end
+        if TriggerAutoSave then TriggerAutoSave() end
+    end)
+
+    UI_CHOICES[label] = { default = defaultIndex or 1, set = setIndex, get = function() return values[index], index end }
+    return container
+end
+
+local function SetWallpaper(index)
+    currentBgIdx = ((index - 1) % #WALLPAPERS) + 1
+    local wp = WALLPAPERS[currentBgIdx]
+    if wp.id == "" then
+        WallpaperImage.Image = ""; WallpaperImage.ImageTransparency = 1
+    else
+        WallpaperImage.Image = ResolveCustomAsset(wp.file or "", wp.id)
+        WallpaperImage.ImageTransparency = 0
+        pcall(function() ContentProvider:PreloadAsync({ WallpaperImage }) end)
+    end
+    Notify("Wallpaper", "Active: " .. wp.name)
+    if TriggerAutoSave then TriggerAutoSave() end
+end
+
